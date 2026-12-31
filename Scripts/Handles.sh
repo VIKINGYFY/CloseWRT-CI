@@ -48,6 +48,20 @@ case "${WRT_SOURCE:-}/${WRT_TARGET:-}/${WRT_SUBTARGET:-}" in
 			cp "$GITHUB_WORKSPACE/Scripts/patches/$MT76_PATCH" "$MT76_DIR/patches/" || exit 1
 		fi
 		;;
+	fxfall/ZWRT/zte/zx279133)
+		# 仅取 fxfall/ZWRT#807 的 MT7996 兼容补丁，固定提交并校验内容。
+		MT76_PATCH=317-mt7996-match-mac80211-backports-6.18-and-wed.patch
+		if [[ ! -e $MT76_DIR/patches/$MT76_PATCH ]] &&
+			grep -Fxq "PKG_SOURCE_VERSION:=$MT76_VERSION" "$MT76_DIR/Makefile" &&
+			grep -Fxq 'PKG_VERSION:=6.18.67' "$PACKAGE_PATH/kernel/mac80211/Makefile"; then
+			ZWRT_COMMIT=f81344cfb14e902f8654286afd4e3af6575e00ce
+			PATCH_SHA256=8325c5bbd93359ccf21ae304eea18a60610b8bd687a382391c03fd846c534a4f
+			curl -fsSL --retry 3 "https://raw.githubusercontent.com/fxfall/ZWRT/$ZWRT_COMMIT/package/kernel/mt76/patches/$MT76_PATCH" \
+				-o "$MT76_DIR/$MT76_PATCH" || exit 1
+			echo "$PATCH_SHA256  $MT76_DIR/$MT76_PATCH" | sha256sum -c - || exit 1
+			mv "$MT76_DIR/$MT76_PATCH" "$MT76_DIR/patches/" || exit 1
+		fi
+		;;
 esac
 
 #修改argon主题字体和颜色
