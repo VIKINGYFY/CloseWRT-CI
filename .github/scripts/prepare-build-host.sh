@@ -56,20 +56,6 @@ printf 'int wrt_bpf_smoke(void) { return 0; }\n' > "$LLVM_SMOKE/smoke.c"
 sed -i '/^CONFIG_BPF_TOOLCHAIN_/d; /^# CONFIG_BPF_TOOLCHAIN_.* is not set$/d' .config
 printf 'CONFIG_BPF_TOOLCHAIN_HOST=y\nCONFIG_BPF_TOOLCHAIN_HOST_PATH="%s"\n' "$LLVM_ROOT" >> .config
 
-# ponwrt's Airoha userspace packages use the source tree Rust package helpers.
-# The current packages feed no longer provides rust/host, so use the pinned
-# Rust distribution already defined by the source tree.
-if [[ "${WRT_SOURCE:-}" == "pbs05/ponwrt" ]]; then
-	sed -i \
-		-e '/^CONFIG_USE_RUST_TOOLCHAIN=/d' \
-		-e '/^# CONFIG_USE_RUST_TOOLCHAIN is not set$/d' \
-		-e '/^CONFIG_USE_RUST_PREBUILT=/d' \
-		-e '/^# CONFIG_USE_RUST_PREBUILT is not set$/d' \
-		.config
-	printf 'CONFIG_USE_RUST_TOOLCHAIN=y\nCONFIG_USE_RUST_PREBUILT=y\n' >> .config
-	grep -q '^CONFIG_EXPERIMENTAL=y$' .config || printf 'CONFIG_EXPERIMENTAL=y\n' >> .config
-fi
-
 REPORT_DIR="${GITHUB_WORKSPACE:-$PWD}/build-reports"
 mkdir -p "$REPORT_DIR"
 {

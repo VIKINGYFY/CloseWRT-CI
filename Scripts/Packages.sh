@@ -109,10 +109,8 @@ MIGRATE_RUST_PACKAGE_HELPERS() {
 			-e '/^PKG_BUILD_DEPENDS:=rust\/host$/d' \
 			-e 's|^PKG_BUILD_DEPENDS:=rust/host[[:blank:]]\+|PKG_BUILD_DEPENDS:=|' \
 			"$makefile"
-	done < <({ find ./package ./feeds -type f -name Makefile -print0; \
-		[ -d ./package/feeds ] && find -L ./package/feeds -type f -name Makefile -print0; } \
-		| sort -zu | xargs -0 -r grep -lZF \
-		-e 'feeds/packages/lang/rust/' -e 'PKG_BUILD_DEPENDS:=rust/host')
+	done < <(find ./package ./feeds -type f -name Makefile -exec grep -lZF \
+		-e 'feeds/packages/lang/rust/' -e 'PKG_BUILD_DEPENDS:=rust/host' {} +)
 }
 MIGRATE_RUST_PACKAGE_HELPERS
 
