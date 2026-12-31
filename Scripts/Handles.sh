@@ -26,6 +26,10 @@ FIX() {
 GNUTLS_FILE="$FEEDS_PATH/packages/libs/gnutls/Makefile"
 FIX "gnutls" "$GNUTLS_FILE" sed -i '/package.mk/a CONFIGURE_ARGS += --without-tpm2' "$GNUTLS_FILE"
 
+#禁用WFO固件跳转表，避免生成Taroko指令校验拒绝的间接跳转
+WFO_FILE="$FEEDS_PATH/rtl9617c/rtl9617c-wfo/firmware/Makefile"
+FIX "rtl9617c-wfo" "$WFO_FILE" sed -i '/-fno-jump-tables/!s/-fno-unroll-loops/& -fno-jump-tables/' "$WFO_FILE"
+
 #修改argon主题字体和颜色
 ARGON_FILE="$PACKAGE_PATH/luci-theme-argon/luci-app-argon-config/root/etc/config/argon"
 FIX "theme-argon" "$ARGON_FILE" sed -i "s/primary '.*'/primary '#31a1a1'/g; s/'0.2'/'0.5'/g; s/'none'/'bing'/g; s/'600'/'normal'/g" "$ARGON_FILE"
