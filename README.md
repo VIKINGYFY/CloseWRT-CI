@@ -1,3 +1,5 @@
+# 由于闭源MTK编译一直报错，所以决定不编译了，转为光猫固件编译
+
 # 高质量<免费>交流群
 
 [IPQ技术讨论群](https://qm.qq.com/q/v7nMhzB4oU)
@@ -6,31 +8,19 @@
 
 [Krill-Code](https://www.krill-code.com/register?invite=959NHQCZGT)
 
-# 本地编译器
-
-https://github.com/VIKINGYFY/OWRT-Tools.git
-
 # 自用修改版插件
 
 https://github.com/VIKINGYFY/packages.git
 
-# CloseWRT-CI
+# OpenONU-CI
 
 源码：
 
-https://github.com/chasey-dev/immortalwrt-mt798x-rebase.git
+https://github.com/crysister/rtl9617c-immortalwrt.git
 
-https://github.com/Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly.git
+https://github.com/fxfall/ZWRT.git
 
-# U-BOOT
-
-全新版：
-
-https://github.com/VIKINGYFY/UBOOT-CI/releases
-
-# 注意
-
-本项目仅支持编译带有defconfig目录的MTK SDK闭源项目。
+https://github.com/pbs05/ponwrt.git
 
 # 固件简要说明
 

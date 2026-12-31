@@ -2,13 +2,15 @@
 # Copyright (C) 2026 VIKINGYFY
 
 #CI项目
-name: CWRT-ALL
+name: AIROHA-ALL
 
 #CI计划
 on:
-  #自动编译：每周一早上5点
-  schedule:
-    - cron: 0 21 * * 0
+  #自动编译：当Auto-Clean运行完成后
+  workflow_run:
+    workflows: ["Auto-Clean"]
+    types:
+      - completed
   #手动编译
   workflow_dispatch:
     inputs:
@@ -22,38 +24,20 @@ on:
         required: false
         type: boolean
 
-env:
-  GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-
 #CI权限
 permissions: write-all
 
 #CI任务
 jobs:
-  cleanup:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Delete old Releases and Workflows
-        uses: ophub/delete-releases-workflows@main
-        with:
-          gh_token: ${{secrets.GITHUB_TOKEN}}
-          delete_releases: true
-          releases_keep_latest: 0
-          delete_tags: true
-          delete_workflows: true
-          workflows_keep_day: 0
-
   config:
-    needs: cleanup
     name: ${{matrix.CONFIG}}
     strategy:
       fail-fast: false
-      #max-parallel: 4
+      #max-parallel: 3
       matrix:
-        CONFIG: [MT7981, MT7986]
-        REPO_INFO:
-          - {SOURCE: "Yuzhii0718/immortalwrt-mt798x-6.6-padavanonly", BRANCH: "openwrt-24.10-6.6"}
-          - {SOURCE: "chasey-dev/immortalwrt-mt798x-rebase", BRANCH: "25.12"}
+        CONFIG: [AIROHA-AN7581, AIROHA-AN7583]
+        SOURCE: [pbs05/ponwrt]
+        BRANCH: [master]
 
     #调用公用编译核心WRT-CORE.yml
     uses: ./.github/workflows/WRT-CORE.yml
@@ -63,9 +47,9 @@ jobs:
       #默认主题
       WRT_THEME: vantage
       #默认主机名
-      WRT_NAME: CWRT
+      WRT_NAME: OWRT
       #默认WIFI名称
-      WRT_SSID: CWRT
+      WRT_SSID: OWRT
       #默认WIFI密码
       WRT_WORD: 12345678
       #默认地址
@@ -73,11 +57,11 @@ jobs:
       #默认密码，仅作提示，修改无用
       WRT_PW: 无
       #源码链接
-      WRT_REPO: https://github.com/${{matrix.REPO_INFO.SOURCE}}.git
+      WRT_REPO: https://github.com/${{matrix.SOURCE}}.git
       #源码分支
-      WRT_BRANCH: ${{matrix.REPO_INFO.BRANCH}}
+      WRT_BRANCH: ${{matrix.BRANCH}}
       #源码名称
-      WRT_SOURCE: ${{matrix.REPO_INFO.SOURCE}}
+      WRT_SOURCE: ${{matrix.SOURCE}}
       #插件调整
       WRT_PACKAGE: ${{inputs.PACKAGE}}
       #仅输出配置文件
