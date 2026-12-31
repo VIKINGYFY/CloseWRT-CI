@@ -1,0 +1,32 @@
+Subject: [PATCH] wifi: mt76: provide direct TX stubs without WED
+
+ZWRT patch 240 references the direct TX helpers even on ZX279131,
+where the direct queue test always returns false. Match the disabled
+case of ZTE patch 282 using inline functions so the arguments are
+still checked and the caller's locals remain used.
+
+--- a/mt76.h
++++ b/mt76.h
+@@ -25,6 +25,22 @@
+ #include "util.h"
+ #include "testmode.h"
+
++#if !defined(CONFIG_NET_MEDIATEK_SOC_WED) && !defined(MTK_WED_CAP_DIRECT_WFDMA)
++static inline bool
++mtk_wed_device_direct_tx_has_space(struct mtk_wed_device *dev, int ring)
++{
++	return true;
++}
++
++static inline int
++mtk_wed_device_direct_tx_enqueue(struct mtk_wed_device *dev, int ring,
++				 const void *txwi, u32 txwi_len,
++				 dma_addr_t skb_dma, u32 skb_len)
++{
++	return -ENODEV;
++}
++#endif
++
+ #define MT_MCU_RING_SIZE	32
+ #define MT_RX_BUF_SIZE		2048
+ #define MT_SKB_HEAD_LEN		256

@@ -30,6 +30,26 @@ FIX "gnutls" "$GNUTLS_FILE" sed -i '/package.mk/a CONFIGURE_ARGS += --without-tp
 WFO_FILE="$FEEDS_PATH/rtl9617c/rtl9617c-wfo/firmware/Makefile"
 FIX "rtl9617c-wfo" "$WFO_FILE" sed -i '/-fno-jump-tables/!s/-fno-unroll-loops/& -fno-jump-tables/' "$WFO_FILE"
 
+# ZWRT 两个平台使用独立的内核补丁目录。
+MT76_DIR="$PACKAGE_PATH/kernel/mt76"
+MT76_VERSION=d51a5f8f10cf69823c7a7711f8b856d868edade4
+case "${WRT_SOURCE:-}/${WRT_TARGET:-}/${WRT_SUBTARGET:-}" in
+	fxfall/ZWRT/zx279131/generic)
+		# 复用 zte 的 Kconfig 修复以生成 snd-compress.ko。
+		SOUND_PATCH=574-sound-allow-selecting-core-modules.patch
+		PATCH_DIR=target/linux/zx279131/patches-7.3
+		if [[ -d $PATCH_DIR && ! -e $PATCH_DIR/$SOUND_PATCH ]]; then
+			cp "target/linux/zte/patches-7.3/$SOUND_PATCH" "$PATCH_DIR/" || exit 1
+		fi
+		# 未启用 WED 时，补齐 mt76 补丁 240 引用的两个直发接口。
+		MT76_PATCH=318-mt76-provide-direct-tx-stubs-without-wed.patch
+		if [[ ! -e $MT76_DIR/patches/$MT76_PATCH && -f $MT76_DIR/patches/240-wed-direct-wfdma-host-txfree-and-wifi7-mlo.patch ]] &&
+			grep -Fxq "PKG_SOURCE_VERSION:=$MT76_VERSION" "$MT76_DIR/Makefile"; then
+			cp "$GITHUB_WORKSPACE/Scripts/patches/$MT76_PATCH" "$MT76_DIR/patches/" || exit 1
+		fi
+		;;
+esac
+
 #修改argon主题字体和颜色
 ARGON_FILE="$PACKAGE_PATH/luci-theme-argon/luci-app-argon-config/root/etc/config/argon"
 FIX "theme-argon" "$ARGON_FILE" sed -i "s/primary '.*'/primary '#31a1a1'/g; s/'0.2'/'0.5'/g; s/'none'/'bing'/g; s/'600'/'normal'/g" "$ARGON_FILE"
