@@ -5,3 +5,5 @@ CONFIG_TARGET_zx279131_generic=y
 CONFIG_TARGET_ALL_PROFILES=y
 #F4610U、F7610M0 和 F7610U 仅生成 initramfs FIT，T60G 也需要 initrd
 CONFIG_TARGET_ROOTFS_INITRAMFS=y
+# T60G 的 28 MiB 槽位需预留 4 个坏块，仅从该设备的 initrd 移除 HomeProxy 和 GecoosAC
+CONFIG_TARGET_DEVICE_PACKAGES_zx279131_generic_DEVICE_ruijie_t60g="-luci-app-homeproxy -luci-i18n-homeproxy-zh-cn -sing-box -luci-app-gecoosac -luci-i18n-gecoosac-zh-cn -gecoosac"
