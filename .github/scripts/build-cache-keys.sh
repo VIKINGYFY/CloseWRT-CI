@@ -2,47 +2,47 @@
 # SPDX-License-Identifier: MIT
 
 set -euo pipefail
-shopt -s inherit_errexit
 export LC_ALL=C
 
-# Hash the files after CI customizations, ignoring checkout timestamps and owners.
+# Only ccache rolls forward across source commits.
+echo "ccache_prefix=ccache-$WRT_CACHE_PREFIX" >> "$GITHUB_OUTPUT"
+echo "ccache_key=ccache-$WRT_CACHE_PREFIX-$WRT_HASH" >> "$GITHUB_OUTPUT"
+
 cache_inputs() {
 	tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -- "$@" | sha256sum | cut -d' ' -f1
 }
 
-host=$({
-	uname -sm
-	cat /etc/os-release
-	gcc -dumpfullversion
-	ldd --version
-	llvm-config --version
-} | sha256sum | cut -d' ' -f1)
+# Use the options referenced by these recipes plus settings inherited from rules.mk.
+build_key() {
+	local name=$1 extra=$2 files digest
+	shift 2
+	files=$(cache_inputs "$@")
+	digest=$({
+		echo "${ImageOS:-linux} $(uname -m) $files"
+		grep -rhoE --include=Makefile --include='*.mk' 'CONFIG_[[:alnum:]_-]+' "$@" |
+			awk -F= -v extra="^CONFIG_($extra)" '
+				NR == FNR { used[$1] = 1; next }
+				$1 in used || $1 ~ extra
+			' - .config | sort
+	} | sha256sum)
+	echo "${name}_key=$name-$WRT_CACHE_PREFIX-${digest%% *}" >> "$GITHUB_OUTPUT"
+}
 
-# Only compatible builds may reuse the tools and toolchain completion stamps.
-# Kernel headers also use generic patches and the selected platform's files.
-toolchain=$({
-	echo "$host"
-	cache_inputs Makefile rules.mk Config.in config include tools toolchain \
-		target/linux/generic "target/linux/$WRT_TARGET"
-	git ls-tree HEAD -- scripts
-	grep '^CONFIG_' .config | grep -Ev '^CONFIG_(PACKAGE_|DEFAULT_|TARGET_DEVICE_|GOLANG_)' | sort
-} | sha256sum | cut -d' ' -f1)
-scope="$WRT_CACHE_PREFIX-v2-$toolchain"
-echo "restore_prefix=$scope-" >> "$GITHUB_OUTPUT"
-echo "cache_key=$scope-$WRT_HASH" >> "$GITHUB_OUTPUT"
+# CONFIG_LINUX_x_y tracks the series used for kernel headers.
+build_key toolchain 'ARCH$|CPU_|TARGET_SUFFIX$|EXTRA_OPTIMIZATION$|LINUX_[0-9]|LIBC$|DEBUG$' \
+	toolchain include/toolchain-build.mk include/hardening.mk
 
-# OpenWrt's .prepared hash includes recipe mtimes. Keep them stable across
-# checkouts, and invalidate the actual host build trees by recipe content.
+tools=(tools include/host-build.mk)
+if grep -Fxq 'CONFIG_USE_RUST_TOOLCHAIN=y' .config; then
+	tools+=(include/rust-values.mk include/rust-host-build.mk)
+fi
+build_key tools 'HOST_|OPTIMIZE_HOST_TOOLS|BPF_TOOLCHAIN|RUST_' "${tools[@]}"
+
+# OpenWrt hashes recipe mtimes into .prepared. Normalize them after hashing the contents.
 recipes=(feeds/packages/lang/golang feeds/packages/lang/perl)
 if [[ -d ${recipes[0]} && -d ${recipes[1]} ]]; then
-	hostpkg=$({
-		echo "$host"
-		go version
-		cache_inputs rules.mk include "${recipes[@]}"
-		grep -E '^CONFIG_(GOLANG_|PERL_|HOST_|OPTIMIZE_HOST_TOOLS|AUTOREBUILD|AUTOREMOVE|CCACHE|BUILD_SUFFIX)' .config | sort
-	} | sha256sum | cut -d' ' -f1)
+	build_key host 'HOST_|OPTIMIZE_HOST_TOOLS|CCACHE|BUILD_SUFFIX' include/host-build.mk "${recipes[@]}"
 	find "${recipes[@]}" -type f -exec touch -d @946684800 {} +
-	echo "host_key=hostpkg-$WRT_CACHE_PREFIX-$hostpkg" >> "$GITHUB_OUTPUT"
 fi
 
 if grep -Fxq 'CONFIG_USE_RUST_PREBUILT=y' .config; then
