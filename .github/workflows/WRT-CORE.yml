@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       cache_prefix: ${{steps.initialize-values.outputs.cache_prefix}}
-      cache_key: ${{steps.clone-code.outputs.cache_key}}
+      cache_key: ${{steps.cache-keys.outputs.cache_key}}
     steps:
       - name: Checkout Projects
         uses: actions/checkout@main
@@ -119,15 +119,12 @@ jobs:
           echo "cache_prefix=$WRT_CACHE_PREFIX" >> "$GITHUB_OUTPUT"
 
       - name: Clone Code
-        id: clone-code
         run: |
-          git clone --depth=1 --single-branch --branch $WRT_BRANCH $WRT_REPO ./wrt/
+          git clone --depth=1 --single-branch --branch "$WRT_BRANCH" "$WRT_REPO" ./wrt/
 
           cd ./wrt/
           WRT_HASH=$(git rev-parse HEAD)
-          echo "WRT_HASH=$WRT_HASH" >> $GITHUB_ENV
-          echo "WRT_CACHE_KEY=$WRT_CACHE_PREFIX-$WRT_HASH" >> $GITHUB_ENV
-          echo "cache_key=$WRT_CACHE_PREFIX-$WRT_HASH" >> "$GITHUB_OUTPUT"
+          echo "WRT_HASH=$WRT_HASH" >> "$GITHUB_ENV"
 
           # GitHub Action 移除国内下载源
           PROJECT_MIRRORS_FILE="./scripts/projectsmirrors.json"
@@ -140,28 +137,6 @@ jobs:
       - name: Check Scripts
         run: |
           find ./ -maxdepth 3 -type f -iregex ".*\(txt\|sh\)$" -exec dos2unix {} \; -exec chmod +x {} \;
-
-      - name: Restore Build Cache
-        id: cache-restore
-        if: ${{ !inputs.WRT_TEST }}
-        uses: actions/cache/restore@main
-        with:
-          key: ${{env.WRT_CACHE_KEY}}
-          restore-keys: ${{env.WRT_CACHE_PREFIX}}-
-          path: |
-            ./wrt/.ccache
-            ./wrt/staging_dir/host*
-            ./wrt/staging_dir/tool*
-
-      - name: Prepare Restored Build Cache
-        if: ${{ !inputs.WRT_TEST && steps.cache-restore.outputs.cache-matched-key != '' }}
-        run: |
-          find "./wrt/staging_dir" -type d -name "stamp" -not -path "*target*" | while read -r DIR; do
-            find "$DIR" -type f -exec touch {} +
-          done
-          mkdir -p ./wrt/tmp
-          echo "1" > ./wrt/tmp/.build
-          echo "restored build cache: ${{steps.cache-restore.outputs.cache-matched-key}}"
 
       - name: Update Feeds
         run: |
@@ -200,6 +175,87 @@ jobs:
             exit 1
           fi
 
+      - name: Compute Build Cache Keys
+        id: cache-keys
+        if: ${{ !inputs.WRT_TEST }}
+        working-directory: ./wrt
+        run: |
+          "$GITHUB_WORKSPACE/.github/scripts/build-cache-keys.sh"
+
+      - name: Restore Build Cache
+        id: cache-restore
+        if: ${{ !inputs.WRT_TEST }}
+        uses: actions/cache/restore@main
+        with:
+          key: ${{steps.cache-keys.outputs.cache_key}}
+          restore-keys: ${{steps.cache-keys.outputs.restore_prefix}}
+          path: |
+            ./wrt/.ccache
+            ./wrt/staging_dir/host
+            ./wrt/staging_dir/tool*
+
+      - name: Cache Go and Perl Host Builds
+        id: host-cache
+        if: ${{ !inputs.WRT_TEST && steps.cache-keys.outputs.host_key != '' }}
+        uses: actions/cache@main
+        with:
+          key: ${{steps.cache-keys.outputs.host_key}}
+          path: |
+            ./wrt/build_dir/hostpkg/go-1.*
+            ./wrt/build_dir/hostpkg/perl/perl-5.*
+
+      - name: Cache Rust Downloads
+        id: rust-cache
+        if: ${{ !inputs.WRT_TEST && steps.cache-keys.outputs.rust_key != '' }}
+        uses: actions/cache@main
+        with:
+          key: ${{steps.cache-keys.outputs.rust_key}}
+          path: |
+            ./wrt/dl/rustc-*.tar.xz
+            ./wrt/dl/cargo-*-linux-*.tar.xz
+            ./wrt/dl/rust-std-*-linux-*.tar.xz
+            ./wrt/dl/rust-src-*.tar.xz
+            ./wrt/dl/llvm-tools-*-linux-*.tar.xz
+
+      - name: Prepare Build Cache
+        if: ${{ !inputs.WRT_TEST }}
+        working-directory: ./wrt
+        env:
+          CACHE_KEY: ${{steps.cache-keys.outputs.cache_key}}
+          CACHE_SCOPE: ${{steps.cache-keys.outputs.restore_prefix}}
+          MATCHED_KEY: ${{steps.cache-restore.outputs.cache-matched-key}}
+          HOST_HIT: ${{steps.host-cache.outputs.cache-hit}}
+          RUST_HIT: ${{steps.rust-cache.outputs.cache-hit}}
+          RUST_KEY: ${{steps.cache-keys.outputs.rust_key}}
+        run: |
+          set -euo pipefail
+          mode=miss
+          if [[ -n "$MATCHED_KEY" ]]; then
+            if [[ -z "$CACHE_SCOPE" || "$MATCHED_KEY" != "$CACHE_SCOPE"* ]]; then
+              echo "::error::Incompatible toolchain cache: $MATCHED_KEY"
+              exit 1
+            fi
+            mode=compatible
+            if [[ "$MATCHED_KEY" == "$CACHE_KEY" ]]; then mode=exact; fi
+            # Refresh only the two aggregate stamps after verifying the inputs.
+            for stamp in staging_dir/host/stamp/.tools_compile* staging_dir/toolchain-*/stamp/.toolchain_compile; do
+              if [[ -f "$stamp" ]]; then touch "$stamp"; fi
+            done
+            if [[ -x staging_dir/host/bin/ccache ]]; then
+              CCACHE_DIR="$PWD/.ccache" staging_dir/host/bin/ccache -z
+            fi
+          fi
+          report="$GITHUB_WORKSPACE/build-reports"
+          mkdir -p "$report"
+          {
+            echo "Toolchain cache: $mode"
+            echo "Requested key: $CACHE_KEY"
+            echo "Restored key: ${MATCHED_KEY:-none}"
+            echo "Go and Perl cache hit: ${HOST_HIT:-false}"
+            if [[ -n "$RUST_KEY" ]]; then echo "Rust downloads cache hit: ${RUST_HIT:-false}"; fi
+          } | tee "$report/cache.txt"
+          sed 's/^/- /' "$report/cache.txt" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Download Packages
         if: ${{ !inputs.WRT_TEST }}
         run: |
@@ -237,10 +293,10 @@ jobs:
         if: ${{ !inputs.WRT_TEST && success() && steps.cache-restore.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@main
         with:
-          key: ${{env.WRT_CACHE_KEY}}
+          key: ${{steps.cache-keys.outputs.cache_key}}
           path: |
             ./wrt/.ccache
-            ./wrt/staging_dir/host*
+            ./wrt/staging_dir/host
             ./wrt/staging_dir/tool*
 
       - name: Machine Information
