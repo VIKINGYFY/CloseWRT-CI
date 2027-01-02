@@ -209,9 +209,12 @@ jobs:
         uses: actions/cache@main
         with:
           key: ${{steps.cache-keys.outputs.host_key}}
+          # A fresh download is newer than .prepared and forces OpenWrt to unpack and rebuild.
           path: |
             ./wrt/build_dir/hostpkg/go-1.*
             ./wrt/build_dir/hostpkg/perl/perl-5.*
+            ./wrt/dl/go1.*.src.tar.gz
+            ./wrt/dl/perl-5.*.tar.gz
 
       - name: Cache Rust Downloads
         id: rust-cache
