@@ -64,9 +64,6 @@ jobs:
   core:
     name: ${{inputs.WRT_SOURCE}}
     runs-on: ubuntu-latest
-    outputs:
-      ccache_prefix: ${{steps.cache-keys.outputs.ccache_prefix}}
-      ccache_key: ${{steps.cache-keys.outputs.ccache_key}}
     steps:
       - name: Checkout Projects
         uses: actions/checkout@main
@@ -98,15 +95,16 @@ jobs:
           WRT_TARGET=$(grep -m 1 -oP '^CONFIG_TARGET_\K[^=_]+(?=\=y)' "./Config/$WRT_CONFIG.txt")
           WRT_SUBTARGET=$(grep -m 1 -oP "^CONFIG_TARGET_${WRT_TARGET}_\K[^=_]+(?=\=y)" "./Config/$WRT_CONFIG.txt")
           WRT_CACHE_SOURCE=${WRT_SOURCE//\//-}
-          WRT_CACHE_BRANCH=${WRT_BRANCH//\//-}
-          WRT_CACHE_PREFIX="wrt-$WRT_CACHE_SOURCE-$WRT_CACHE_BRANCH-$WRT_TARGET-$WRT_SUBTARGET"
+          WRT_CACHE_BRANCH=${WRT_BRANCH//\//:}
+          WRT_CACHE_BASE="wrt-$WRT_CACHE_SOURCE-$WRT_CACHE_BRANCH"
           WRT_WIFI=$(grep -oE 'WIFI-(YES|NO)$' <<< "${WRT_CONFIG^^}" || true); WRT_WIFI=${WRT_WIFI:-none}
 
           {
             echo "WRT_INFO=${WRT_SOURCE%%/*}"
             echo "WRT_MARK=${GITHUB_REPOSITORY%%/*}"
             echo "WRT_DATE=$(TZ=UTC-8 date +"%y.%m.%d-%H.%M.%S")"
-            echo "WRT_CACHE_PREFIX=$WRT_CACHE_PREFIX"
+            echo "WRT_CACHE_PREFIX=build-$WRT_CACHE_BASE-$WRT_TARGET-$WRT_SUBTARGET-"
+            echo "WRT_RUST_PREFIX=rust-$WRT_CACHE_BASE-$(uname -m)-"
             echo "WRT_SUBTARGET=$WRT_SUBTARGET"
             echo "WRT_TARGET=$WRT_TARGET"
             echo "WRT_WIFI=$WRT_WIFI"
@@ -178,51 +176,24 @@ jobs:
         run: |
           "$GITHUB_WORKSPACE/.github/scripts/build-cache-keys.sh"
 
-      - name: Restore ccache
-        id: ccache
+      - name: Restore Build Cache
+        id: build-cache
         if: ${{ !inputs.WRT_TEST }}
         uses: actions/cache/restore@main
         with:
-          key: ${{steps.cache-keys.outputs.ccache_key}}
-          restore-keys: ${{steps.cache-keys.outputs.ccache_prefix}}-
-          path: ./wrt/.ccache
+          key: ${{steps.cache-keys.outputs.build_key}}
+          restore-keys: ${{env.WRT_CACHE_PREFIX}}
+          path: &build-paths |
+            ./wrt/.ccache
+            ./wrt/.build-cache
 
-      - name: Cache Host Tools
-        id: tools
-        if: ${{ !inputs.WRT_TEST }}
-        uses: actions/cache@main
-        with:
-          key: ${{steps.cache-keys.outputs.tools_key}}
-          path: ./wrt/staging_dir/host
-
-      - name: Cache Cross Toolchain
-        id: toolchain
-        if: ${{ !inputs.WRT_TEST }}
-        uses: actions/cache@main
-        with:
-          key: ${{steps.cache-keys.outputs.toolchain_key}}
-          path: ./wrt/staging_dir/toolchain-*
-
-      - name: Cache Go and Perl Host Builds
-        id: host-cache
-        if: ${{ !inputs.WRT_TEST && steps.cache-keys.outputs.host_key != '' }}
-        uses: actions/cache@main
-        with:
-          key: ${{steps.cache-keys.outputs.host_key}}
-          # A fresh download is newer than .prepared and forces OpenWrt to unpack and rebuild.
-          path: |
-            ./wrt/build_dir/hostpkg/go-1.*
-            ./wrt/build_dir/hostpkg/perl/perl-5.*
-            ./wrt/dl/go1.*.src.tar.gz
-            ./wrt/dl/perl-5.*.tar.gz
-
-      - name: Cache Rust Downloads
+      - name: Restore Rust Downloads
         id: rust-cache
         if: ${{ !inputs.WRT_TEST && steps.cache-keys.outputs.rust_key != '' }}
-        uses: actions/cache@main
+        uses: actions/cache/restore@main
         with:
           key: ${{steps.cache-keys.outputs.rust_key}}
-          path: |
+          path: &rust-paths |
             ./wrt/dl/rustc-*.tar.xz
             ./wrt/dl/cargo-*-linux-*.tar.xz
             ./wrt/dl/rust-std-*-linux-*.tar.xz
@@ -233,34 +204,10 @@ jobs:
         if: ${{ !inputs.WRT_TEST }}
         working-directory: ./wrt
         env:
-          CCACHE_MATCH: ${{steps.ccache.outputs.cache-matched-key}}
-          TOOLS_HIT: ${{steps.tools.outputs.cache-hit}}
-          TOOLCHAIN_HIT: ${{steps.toolchain.outputs.cache-hit}}
-          HOST_HIT: ${{steps.host-cache.outputs.cache-hit}}
-          RUST_HIT: ${{steps.rust-cache.outputs.cache-hit}}
+          BUILD_MATCH: ${{steps.build-cache.outputs.cache-matched-key}}
           RUST_KEY: ${{steps.cache-keys.outputs.rust_key}}
-        run: |
-          set -euo pipefail
-          # Never refresh stamps from a different set of build inputs.
-          if [[ "$TOOLS_HIT" == true ]]; then
-            touch -c staging_dir/host/stamp/.tools_compile*
-          fi
-          if [[ "$TOOLCHAIN_HIT" == true ]]; then
-            touch -c staging_dir/toolchain-*/stamp/.toolchain_compile
-          fi
-          if [[ -n "$CCACHE_MATCH" ]]; then
-            CCACHE_DIR="$PWD/.ccache" PATH="$PWD/staging_dir/host/bin:$PATH" ccache -z
-          fi
-          report="$GITHUB_WORKSPACE/build-reports"
-          mkdir -p "$report"
-          {
-            echo "ccache restored from: ${CCACHE_MATCH:-none}"
-            echo "Host tools cache hit: ${TOOLS_HIT:-false}"
-            echo "Cross toolchain cache hit: ${TOOLCHAIN_HIT:-false}"
-            echo "Go and Perl cache hit: ${HOST_HIT:-false}"
-            if [[ -n "$RUST_KEY" ]]; then echo "Rust downloads cache hit: ${RUST_HIT:-false}"; fi
-          } | tee "$report/cache.txt"
-          sed 's/^/- /' "$report/cache.txt" >> "$GITHUB_STEP_SUMMARY"
+          RUST_HIT: ${{steps.rust-cache.outputs.cache-hit}}
+        run: '"$GITHUB_WORKSPACE/.github/scripts/build-cache.sh" restore'
 
       - name: Download Packages
         if: ${{ !inputs.WRT_TEST }}
@@ -295,12 +242,32 @@ jobs:
           path: ./build-reports/
           retention-days: 7
 
-      - name: Save ccache
-        if: ${{ !inputs.WRT_TEST && success() && steps.ccache.outputs.cache-hit != 'true' }}
+      - name: Stage Build Cache
+        if: &save-build ${{ !inputs.WRT_TEST && success() && steps.build-cache.outputs.cache-hit != 'true' }}
+        working-directory: ./wrt
+        run: '"$GITHUB_WORKSPACE/.github/scripts/build-cache.sh" save'
+
+      - name: Save Build Cache
+        if: *save-build
         uses: actions/cache/save@main
         with:
-          key: ${{steps.cache-keys.outputs.ccache_key}}
-          path: ./wrt/.ccache
+          key: ${{steps.cache-keys.outputs.build_key}}
+          path: *build-paths
+
+      - name: Save Rust Downloads
+        if: ${{ !inputs.WRT_TEST && success() && steps.cache-keys.outputs.rust_key != '' && steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@main
+        with:
+          key: ${{steps.cache-keys.outputs.rust_key}}
+          path: *rust-paths
+
+      - name: Roll Cache Generations
+        if: ${{ !inputs.WRT_TEST && success() }}
+        continue-on-error: true
+        env:
+          BUILD_KEY: ${{steps.cache-keys.outputs.build_key}}
+          RUST_KEY: ${{steps.cache-keys.outputs.rust_key}}
+        run: .github/scripts/rollover-cache.sh
 
       - name: Machine Information
         run: |
@@ -419,33 +386,3 @@ jobs:
           done
           echo "::error::发布失败 $RELEASE_TAG"
           exit 1
-
-  cache-rollover:
-    name: Roll ccache generations
-    needs: core
-    if: ${{ !inputs.WRT_TEST && needs.core.result == 'success' }}
-    runs-on: ubuntu-latest
-    concurrency:
-      group: wrt-cache-rollover-${{github.ref}}-${{needs.core.outputs.ccache_prefix}}
-      cancel-in-progress: false
-    env:
-      GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
-      GH_REPO: ${{github.repository}}
-      CCACHE_PREFIX: ${{needs.core.outputs.ccache_prefix}}
-      CCACHE_KEY: ${{needs.core.outputs.ccache_key}}
-    steps:
-      - name: Roll ccache generations
-        run: |
-          set -euo pipefail
-
-          caches=$(gh cache list --repo "$GH_REPO" --ref "$GITHUB_REF" --key "$CCACHE_PREFIX-" --limit 100 --json id,key)
-          if ! jq -e --arg key "$CCACHE_KEY" 'any(.[]; .key == $key)' <<< "$caches" >/dev/null; then
-            echo "skip rollover: current ccache is not visible yet"
-            exit 0
-          fi
-
-          jq -r --arg key "$CCACHE_KEY" '.[] | select(.key != $key) | [.id, .key] | @tsv' <<< "$caches" |
-            while IFS=$'\t' read -r id key; do
-              [[ ${key#"$CCACHE_PREFIX-"} =~ ^[0-9a-f]{40}$ ]] || continue
-              gh cache delete "$id" --repo "$GH_REPO" || echo "warning: failed to delete $key"
-            done
