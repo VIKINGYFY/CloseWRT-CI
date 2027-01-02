@@ -18,6 +18,7 @@ on:
           - AIROHA-AN7583
           - TAURUS
           - ZTE-ZX279131
+          - ZTE-ZX279132
           - ZTE-ZX279133
           - TEST
       SOURCE:
