@@ -35,6 +35,17 @@ MT76_DIR="$PACKAGE_PATH/kernel/mt76"
 MT76_VERSION=d51a5f8f10cf69823c7a7711f8b856d868edade4
 case "${WRT_SOURCE:-}/${WRT_TARGET:-}/${WRT_SUBTARGET:-}" in
 	fxfall/ZWRT/zx279131/generic)
+		# T60G 的升级内核也嵌入设备专属 initrd，打包前须等它生成。
+		T60G_MK=target/linux/zx279131/image/boards/ruijie_t60g.mk
+		if [[ -f $T60G_MK ]] && grep -Eq '^[[:space:]]*KERNEL[[:space:]]*:?=.*with-initrd' "$T60G_MK" &&
+			! grep -Fq 'ruijie_t60g-initramfs-images' "$T60G_MK"; then
+			cat >> "$T60G_MK" <<-'EOF' || exit 1
+
+			ifneq ($(and $(TARGET_PER_DEVICE_ROOTFS),$(CONFIG_TARGET_ROOTFS_INITRAMFS)),)
+			$(KDIR)/ruijie_t60g.itb: | ruijie_t60g-initramfs-images
+			endif
+			EOF
+		fi
 		# 复用 zte 的 Kconfig 修复以生成 snd-compress.ko。
 		SOUND_PATCH=574-sound-allow-selecting-core-modules.patch
 		PATCH_DIR=target/linux/zx279131/patches-7.3
